@@ -1,0 +1,76 @@
+.math-input-assist__host {
+    position: relative;
+}
+
+.math-input-assist__overlay {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.math-input-assist__overlay > div {
+    box-sizing: border-box;
+}
+
+.b3-text-field.math-input-assist__transparent {
+    -webkit-text-fill-color: transparent;
+    caret-color: currentColor;
+}
+
+.math-input-assist__command {
+    color: var(--b3-theme-primary);
+}
+
+.math-input-assist__delimiter {
+    color: var(--b3-card-info-color);
+}
+
+.math-input-assist__script {
+    color: var(--b3-card-warning-color);
+}
+
+.math-input-assist__comment {
+    color: var(--b3-theme-on-surface-light);
+}
+
+.b3-menu.math-input-assist__menu {
+    width: min(360px, calc(100vw - 8px));
+    max-width: calc(100vw - 8px);
+    padding: 6px;
+    overflow: auto;
+}
+
+.math-input-assist__menu[hidden] {
+    display: none;
+}
+
+.b3-menu__item.math-input-assist__option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 8px 12px;
+    column-gap: 8px;
+    row-gap: 4px;
+    cursor: pointer;
+}
+
+.math-input-assist__example {
+    grid-column: 1 / -1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.math-input-assist__option[aria-selected="true"] {
+    background-color: var(--b3-list-hover);
+}
+
+@media (forced-colors: active) {
+    .math-input-assist__overlay {
+        display: none;
+    }
+
+    .b3-text-field.math-input-assist__transparent {
+        -webkit-text-fill-color: currentColor;
+    }
+}

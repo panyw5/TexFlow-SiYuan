@@ -1,0 +1,14 @@
+{
+    "name": "TexFlow-SiYuan",
+    "author": "Math Input Assist contributors",
+    "url": "https://github.com/panyw5/TexFlow-SiYuan",
+    "version": "0.2.3",
+    "minAppVersion": "3.8.12",
+    "backends": [],
+    "frontends": ["desktop", "desktop-window", "browser-desktop"],
+    "disabledInPublish": true,
+    "displayName": {"default": "TexFlow 数学公式输入增强"},
+    "description": {"default": "Highlight LaTeX, pair delimiters, and complete commands in the native formula editor.", "zh-CN": "为原生公式编辑框添加 LaTeX 高亮、括号配对和命令补全。"},
+    "readme": {"default": "README.md"},
+    "keywords": ["math", "latex", "completion"]
+}

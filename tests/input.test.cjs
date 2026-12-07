@@ -8,12 +8,81 @@ const {runInNewContext} = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
 class Plugin {}
 const mod = {exports: {}};
-const {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS} =
+const {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS,
+    caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut} =
     runInNewContext(`(function(require, module, exports) {${source}
-        return {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS};
+        return {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS,
+            caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut};
     })`)(name => { assert.equal(name, "siyuan"); return {Plugin}; }, mod, mod.exports);
 const plain = value => JSON.parse(JSON.stringify(value));
 const end = value => completionAt(value, value.length, value.length);
+
+test("扩展选区从最内层括号内容逐步扩展到整条公式", () => {
+    const text = "z+({x+y})";
+    let selection = {start: 5, end: 5};
+    for (const expected of ["x+y", "{x+y}", "({x+y})", text]) {
+        selection = expandSelection(text, selection.start, selection.end);
+        assert.equal(text.slice(selection.start, selection.end), expected);
+    }
+    assert.equal(expandSelection(text, 0, text.length), undefined);
+});
+
+test("扩展选区识别 LaTeX 定界符，并忽略注释中的括号", () => {
+    const text = "z+\\langle x % )\n+y\\rangle";
+    const x = text.indexOf("x");
+    const inner = expandSelection(text, x, x + 1);
+    assert.equal(text.slice(inner.start, inner.end), " x % )\n+y");
+    const outer = expandSelection(text, inner.start, inner.end);
+    assert.equal(text.slice(outer.start, outer.end), text.slice(2));
+    assert.deepEqual(plain(expandSelection("x+y", 1, 1)), {start: 0, end: 3});
+});
+
+test("扩选快捷键支持 Cmd 和 Ctrl，并识别 Shift 后的左花括号键值", () => {
+    assert.equal(isExpandSelectionShortcut({metaKey: true, shiftKey: true, code: "BracketLeft"}), true);
+    assert.equal(isExpandSelectionShortcut({ctrlKey: true, shiftKey: true, key: "{"}), true);
+    assert.equal(isExpandSelectionShortcut({ctrlKey: true, shiftKey: true, altKey: true, key: "["}), false);
+    assert.equal(isExpandSelectionShortcut({metaKey: true, shiftKey: true, code: "BracketRight"}), false);
+});
+
+test("定义、近似与逻辑符号按标准命令补全", () => {
+    for (const [prefix, name] of [["colon", "coloneqq"], ["sime", "simeq"], ["neg", "neg"],
+        ["land", "land"], ["lor", "lor"], ["vdash", "vdash"], ["nexists", "nexists"]]) {
+        const text = "\\" + prefix;
+        const next = end(text);
+        assert.equal(next.matches[0].name, name);
+        const edit = completionEdit(text, next, next.matches[0]);
+        assert.equal(edit.text, "\\" + name);
+        assert.equal(edit.stops.length, 0);
+    }
+});
+
+test("菜单贴住光标行，优先向下，空间不足时向上或限制高度", () => {
+    const viewport = {left: 0, top: 0, right: 800, bottom: 600};
+    assert.deepEqual(plain(menuPlacement({left: 230, top: 180, bottom: 200}, viewport, 360, 180)),
+        {left: 230, top: 204, maxHeight: 180});
+    assert.deepEqual(plain(menuPlacement({left: 740, top: 510, bottom: 530}, viewport, 360, 180)),
+        {left: 436, top: 326, maxHeight: 180});
+    assert.deepEqual(plain(menuPlacement({left: 230, top: 280, bottom: 300}, viewport, 360, 320)),
+        {left: 230, top: 304, maxHeight: 292});
+    assert.deepEqual(plain(menuPlacement({left: 230, top: 310, bottom: 330}, viewport, 360, 320)),
+        {left: 230, top: 4, maxHeight: 302});
+});
+
+test("光标测量将源码偏移映射到高亮文本节点，含行末空行", () => {
+    const nodes = [{length: 3}, {length: 5}, {length: 1}];
+    let measured;
+    const source = {ownerDocument: {
+        defaultView: {NodeFilter: {SHOW_TEXT: 4}},
+        createTreeWalker: () => { let index = 0; return {nextNode: () => nodes[index++]}; },
+        createRange: () => ({setStart: (...args) => { measured = args; }, collapse() {},
+            getBoundingClientRect: () => ({height: 20})}),
+    }};
+    assert.equal(caretRect(source, 4).height, 20);
+    assert.deepEqual(measured, [nodes[1], 1]);
+    caretRect(source, 8);
+    assert.deepEqual(measured, [nodes[2], 0]);
+    assert.equal(caretRect(source, 10), null);
+});
 
 test("宿主 CommonJS 包装下导出 Plugin 子类", () => {
     assert.ok(mod.exports.prototype instanceof Plugin);
@@ -45,6 +114,15 @@ test("注释、转义和导数记号不触发错误配对", () => {
     assert.equal(pairEdit("", 0, 0, '"', true).text, '""');
 });
 
+test("六种定界符包裹选区并保留选中内容，不受引号配对设置影响", () => {
+    for (const [key, close] of [["(", ")"], ["[", "]"], ["{", "}"], ['"', '"'], ["'", "'"], ["`", "`"]]) {
+        assert.deepEqual(plain(pairEdit("% x\ny", 2, 5, key, false)),
+            {start: 2, end: 5, text: key + "x\ny" + close, caret: 3, selectionEnd: 6});
+    }
+    assert.equal(pairEdit("", 0, 0, "`", true), null);
+    assert.equal(pairEdit("xy", 0, 2, ")", true), null);
+});
+
 test("命令补全替换完整命令，保留已有参数，模板光标进入第一个参数", () => {
     const current = end("x+\\fr");
     assert.equal(current.matches[0].name, "frac");
@@ -59,6 +137,80 @@ test("命令补全替换完整命令，保留已有参数，模板光标进入�
     assert.equal(end("\\\\fr"), null);
     assert.equal(end("% a\n\\fr").matches[0].name, "frac");
     assert.equal(end("\\sq").matches[0].name, "sqrt");
+});
+
+test("模糊补全匹配命令片段和子序列，优先显示精确及前缀匹配", () => {
+    const query = "x+\\cal";
+    const next = completionAt(query, query.length, query.length, true);
+    assert.equal(next.matches[0].name, "mathcal");
+    const change = completionEdit(query, next, next.matches[0]);
+    assert.equal(query.slice(0, change.start) + change.text, "x+\\mathcal{}");
+    assert.equal(change.caret, "x+\\mathcal{".length);
+    assert.equal(end("\\mcl").matches[0].name, "mathcal");
+    assert.equal(end("\\frac").matches[0].name, "frac");
+    assert.equal(end("\\fr").matches[0].name, "frac");
+    assert.ok(!end("\\c").matches.some(command => command.name === "mathcal"));
+    assert.equal(end("% \\cal"), null);
+    assert.equal(end("\\\\cal"), null);
+    assert.ok(end("\\begin").matches[0].name.startsWith("begin{"));
+    assert.equal(end("\\begin{mtr").matches[0].name, "begin{matrix}");
+});
+
+test("环境简称在行内和块级公式中补全为完整模板", () => {
+    for (const inline of [false, true]) {
+        for (const query of ["\\bm", "\\bma", "\\bmx", "\\begin{bma"]) {
+            const text = "x+" + query;
+            const next = completionAt(text, text.length, text.length, inline);
+            assert.equal(next.matches[0].name, "begin{bmatrix}", query);
+            const edit = completionEdit(text, next, next.matches[0]);
+            assert.equal(edit.start, 2);
+            assert.equal(edit.end, text.length);
+            assert.equal(edit.text, "\\begin{bmatrix}\n  {}\\\\\n  {}\n\\end{bmatrix}");
+        }
+    }
+    assert.equal(end("\\cas").matches[0].name, "begin{cases}");
+    const inlineMatches = completionAt("\\equ", 4, 4, true).matches;
+    assert.equal(inlineMatches[0].name, "equiv");
+    assert.ok(!inlineMatches.some(command => command.name === "begin{equation}"));
+});
+
+test("间距命令补全使用标准拼写，并支持 quadd 别名", () => {
+    for (const [query, expected] of [["qua", "quad"], ["quad", "quad"], ["qquad", "qquad"], ["quadd", "qquad"]]) {
+        const text = "x+\\" + query;
+        const next = end(text);
+        assert.equal(next.matches[0].name, expected);
+        const change = completionEdit(text, next, next.matches[0]);
+        assert.equal(text.slice(0, change.start) + change.text + text.slice(change.end), "x+\\" + expected);
+        assert.equal(change.stops.length, 0);
+    }
+});
+
+test("常用定界符可单独插入，成对模板将光标放入括号并处理已有的空括号", () => {
+    const raw = String.raw;
+    for (const name of ["langle", "rangle", "lfloor", "rceil", "lVert", "rVert", "lbrace"]) {
+        const query = "\\" + name;
+        const next = end(query);
+        assert.equal(next.matches[0].name, name);
+        assert.equal(completionEdit(query, next, next.matches[0]).text, query);
+    }
+    for (const [text, position, name, expected, left] of [
+        [raw`\bigg`, 5, "bigg(", raw`\bigg(\bigg)`, raw`\bigg(`],
+        [raw`\bigg[]`, 6, "bigg[", raw`\bigg[\bigg]`, raw`\bigg[`],
+        [raw`\bigg[]`, 5, "bigg[", raw`\bigg[\bigg]`, raw`\bigg[`],
+        [raw`\Bigg{}`, 6, "Bigg{", raw`\Bigg\{\Bigg\}`, raw`\Bigg\{`],
+        [raw`\left\lang`, 10, raw`left\langle`, raw`\left\langle \right\rangle`, raw`\left\langle `],
+    ]) {
+        const next = completionAt(text, position, position);
+        const command = next.matches.find(item => item.name === name);
+        assert.ok(command, name);
+        const change = completionEdit(text, next, command);
+        assert.equal(change.text + text.slice(change.end), expected);
+        assert.equal(change.caret, left.length);
+        assert.deepEqual(plain(change.stops), [{start: left.length, end: left.length}]);
+    }
+    const existing = raw`\bigg[\bigg]`;
+    const next = completionAt(existing, 6, 6);
+    assert.equal(completionEdit(existing, next, next.matches[0]), null);
 });
 
 test("独立 TexFlow 的环境和定界符可搜索，并提供说明与示例", () => {

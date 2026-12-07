@@ -8,6 +8,18 @@ const PAIRS = new Map([["{", "}"], ["[", "]"], ["(", ")"]]);
 // «...» 标记空的参数停靠点，标记内的示例值只用于候选说明。
 const raw = String.raw;
 const twoRows = "  {«a»}\\\\\n  {«b»}";
+const COMMAND_ALIASES = new Map([["quadd", "qquad"]]);
+const DELIMITERS = [
+    ["(", "(", ")", "圆括号", "parentheses"],
+    ["[", "[", "]", "方括号", "square brackets"],
+    ["{", "\\{", "\\}", "花括号", "braces"],
+    ["\\langle", "\\langle", "\\rangle", "尖括号", "angle brackets"],
+    ["\\lvert", "\\lvert", "\\rvert", "单竖线", "vertical bars"],
+    ["\\lVert", "\\lVert", "\\rVert", "双竖线", "double vertical bars"],
+    ["\\lfloor", "\\lfloor", "\\rfloor", "下取整括号", "floor brackets"],
+    ["\\lceil", "\\lceil", "\\rceil", "上取整括号", "ceiling brackets"],
+];
+const DELIMITER_INPUT = /^(left|big|Big|bigg|Bigg)([([{]|\\[a-zA-Z]*)$/;
 const COMMANDS = [
     ["frac", "分式", "Fraction", raw`frac{«»}{«»}`, raw`\frac{1}{2}`],
     ["dfrac", "显示样式分式", "Display-style fraction", raw`dfrac{«»}{«»}`, raw`\dfrac{1}{2}`],
@@ -48,10 +60,27 @@ const COMMANDS = [
         ["underline", "下横线", "Underline", "x"], ["vec", "向量箭头", "Vector arrow", "v"],
         ["hat", "帽形重音", "Hat accent", "x"], ["bar", "短横线", "Bar accent", "x"], ["boxed", "方框", "Box", "x"]]
         .map(([name, zh, en, arg]) => [name, zh, en, `${name}{«${arg}»}`]),
-    ["left(", "自动伸缩圆括号", "Scalable parentheses", raw`left(«»\right)`, raw`\left(x\right)`],
-    ["left[", "自动伸缩方括号", "Scalable brackets", raw`left[«»\right]`, raw`\left[x\right]`],
-    ["left{", "自动伸缩花括号", "Scalable braces", raw`left\{«»\right\}`, raw`\left\{x\right\}`],
+    ...["left", "big", "Big", "bigg", "Bigg"].flatMap(size => DELIMITERS.map(([key, open, close, zh, en]) =>
+        [size + key, size === "left" ? `自动伸缩${zh}` : `成对${zh}`, `${size === "left" ? "Scalable" : "Sized"} ${en}`,
+            `${size}${open}${WORD.test(open.at(-1)) ? " " : ""}«»\\${size === "left" ? "right" : size}${close}`])),
     ["right", "自动伸缩右定界符", "Scalable right delimiter", "right)"],
+    ["quad", "间距（1 em）", "Space (1 em)"],
+    ["qquad", "间距（2 em）", "Space (2 em)"],
+    ["coloneqq", "定义为 ≔", "Defined as ≔"], ["eqqcolon", "反向定义 ≕", "Reverse definition ≕"],
+    ["simeq", "近似等于 ≃", "Asymptotically equal ≃"], ["cong", "全等 ≅", "Congruent ≅"],
+    ["propto", "成比例 ∝", "Proportional to ∝"], ["ll", "远小于 ≪", "Much less than ≪"],
+    ["gg", "远大于 ≫", "Much greater than ≫"],
+    ["land", "逻辑与 ∧", "Logical and ∧"], ["lor", "逻辑或 ∨", "Logical or ∨"],
+    ["neg", "逻辑非 ¬", "Logical not ¬"], ["nexists", "不存在 ∄", "Does not exist ∄"],
+    ["vdash", "可推出 ⊢", "Provable ⊢"], ["models", "语义蕴涵 ⊨", "Entails ⊨"],
+    ["supset", "真超集 ⊃", "Proper superset ⊃"], ["supseteq", "超集或相等 ⊇", "Superset or equal ⊇"],
+    ...[["langle", "左尖括号 ⟨", "Left angle bracket ⟨"], ["rangle", "右尖括号 ⟩", "Right angle bracket ⟩"],
+        ["lbrace", "左花括号 {", "Left brace {"], ["rbrace", "右花括号 }", "Right brace }"],
+        ["lfloor", "左下取整括号 ⌊", "Left floor bracket ⌊"], ["rfloor", "右下取整括号 ⌋", "Right floor bracket ⌋"],
+        ["lceil", "左上取整括号 ⌈", "Left ceiling bracket ⌈"], ["rceil", "右上取整括号 ⌉", "Right ceiling bracket ⌉"],
+        ["lvert", "左单竖线", "Left vertical bar"], ["rvert", "右单竖线", "Right vertical bar"],
+        ["Vert", "双竖线", "Double vertical bar"], ["lVert", "左双竖线", "Left double vertical bar"],
+        ["rVert", "右双竖线", "Right double vertical bar"]],
     ...Object.entries({cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", cup: "∪", cap: "∩", infty: "∞",
         emptyset: "∅", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", equiv: "≡", approx: "≈", sim: "∼",
         neq: "≠", leq: "≤", geq: "≥", to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔",
@@ -95,23 +124,80 @@ function tokenize(text) {
     return tokens;
 }
 
+const SELECTION_PAIRS = new Map([...PAIRS, ...DELIMITERS.slice(2).map(([, open, close]) => [open, close]),
+    ["\\lbrace", "\\rbrace"]]);
+const SELECTION_CLOSERS = new Set(SELECTION_PAIRS.values());
+
+function expandSelection(text, start, end) {
+    const stack = [];
+    let best;
+    let offset = 0;
+    const consider = (left, right) => {
+        if (left <= start && right >= end && (left < start || end < right) &&
+            (!best || right - left < best.end - best.start)) best = {start: left, end: right};
+    };
+    for (const [kind, token] of tokenize(text)) {
+        if (kind === "command" || kind === "delimiter") {
+            if (SELECTION_PAIRS.has(token)) {
+                stack.push({close: SELECTION_PAIRS.get(token), offset, inner: offset + token.length});
+            } else if (SELECTION_CLOSERS.has(token)) {
+                const open = stack.pop();
+                if (open?.close === token) {
+                    consider(open.inner, offset);
+                    consider(open.offset, offset + token.length);
+                } else {
+                    stack.length = 0;
+                }
+            }
+        }
+        offset += token.length;
+    }
+    consider(0, text.length);
+    return best;
+}
+
+function isExpandSelectionShortcut(event) {
+    return (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey &&
+        (event.code === "BracketLeft" || event.key === "[" || event.key === "{");
+}
+
+function completionRank(name, query) {
+    if (name === query) return query === "begin" ? 2 : 0;
+    if (name.startsWith(query)) return 1;
+    const environment = /^begin\{([a-zA-Z]+)\}$/.exec(name);
+    if (environment && query.startsWith("begin{")) query = query.slice(6);
+    if (!/^[a-zA-Z]{2,}$/.test(query) || (!environment && !/^[a-zA-Z]+$/.test(name))) return Infinity;
+    const command = (environment?.[1] ?? name).toLowerCase();
+    const needle = query.toLowerCase();
+    if (environment && command.startsWith(needle)) return 2;
+    if (command.includes(needle)) return 3;
+    if (needle.length < 3) return Infinity;
+    let next = 0;
+    for (const letter of command) {
+        if (letter === needle[next] && ++next === needle.length) return 4;
+    }
+    return Infinity;
+}
+
 function completionAt(text, start, end, inline = false) {
     if (start !== end || inComment(text, start)) return null;
-    const match = /\\(begin\{[a-zA-Z]*|left[([{]|[a-zA-Z]*)$/.exec(text.slice(0, start));
+    const match = /\\(begin\{[a-zA-Z]*|(?:left|big|Big|bigg|Bigg)(?:[([{]|\\[a-zA-Z]*)|[a-zA-Z]*)$/.exec(text.slice(0, start));
     if (!match || match.index + match[0].length !== start || escapedAt(text, match.index)) return null;
-    const prefix = match[1];
+    const prefix = COMMAND_ALIASES.get(match[1]) ?? match[1];
     let stop = end;
     const environment = prefix.startsWith("begin{");
-    if (!/^left[([{]$/.test(prefix)) while (stop < text.length && WORD.test(text[stop])) stop++;
+    if (!DELIMITER_INPUT.test(prefix) || /\\[a-zA-Z]*$/.test(prefix)) {
+        while (stop < text.length && WORD.test(text[stop])) stop++;
+    }
     if (environment && text[stop] === "}") stop++;
-    const matches = COMMANDS.filter(({name}) => name.startsWith(prefix) &&
-        !(inline && (name === "begin{align}" || name === "begin{equation}")));
-    // 输入完整的 \begin 时优先展示环境模板。
-    const exact = matches.findIndex(command => command.name === prefix);
-    if (exact > 0) matches.unshift(matches.splice(exact, 1)[0]);
-    if (prefix === "begin") matches.push(matches.shift());
     const limit = prefix.startsWith("beg") ? 12 : 8;
-    return matches.length ? {start: match.index, end: stop, matches: matches.slice(0, limit)} : null;
+    const matches = COMMANDS.filter(({name}) => !(inline && (name === "begin{align}" || name === "begin{equation}")))
+        .map(command => ({command, rank: completionRank(command.name, prefix)}))
+        .filter(({rank}) => Number.isFinite(rank))
+        .sort((a, b) => a.rank - b.rank)
+        .slice(0, limit)
+        .map(({command}) => command);
+    return matches.length ? {start: match.index, end: stop, matches} : null;
 }
 
 function completionEdit(text, completion, command) {
@@ -119,6 +205,7 @@ function completionEdit(text, completion, command) {
     let end = completion.end;
     const suffix = text.slice(end);
     const environment = /^begin\{([a-zA-Z]+)\}$/.exec(command.name);
+    const delimiter = DELIMITER_INPUT.exec(command.name);
     if (environment) {
         const existing = /^\{([a-zA-Z]*)\}/.exec(suffix);
         if (existing) end += existing[0].length;
@@ -127,12 +214,14 @@ function completionEdit(text, completion, command) {
         if (previous && text.slice(end).includes(`\\end{${previous}}`)) return null;
     } else if (/^[{[(^_]/.test(suffix) && /^[a-zA-Z]+$/.test(command.name)) {
         template = "\\" + command.name;
-    } else if (/^left[([]$/.test(command.name) && /^\\left[([]$/.test(text.slice(completion.start, end))) {
-        const close = text[end - 1] === "(" ? ")" : "]";
-        if (suffix.startsWith(close)) end++;
-        else if (suffix.startsWith(`\\right${close}`)) return null;
-    } else if (/^left[([{]$/.test(command.name) && /^[{[(]/.test(suffix)) {
-        return null;
+    } else if (delimiter) {
+        const typed = DELIMITER_INPUT.exec(text.slice(completion.start + 1, end));
+        const [key, , close] = DELIMITERS.find(([key]) => key === delimiter[2]);
+        const closing = `\\${delimiter[1] === "left" ? "right" : delimiter[1]}${close}`;
+        if (suffix.trimStart().startsWith(closing)) return null;
+        if (typed && PAIRS.has(typed[2]) && suffix.startsWith(PAIRS.get(typed[2]))) end++;
+        else if (!typed && PAIRS.has(key) && suffix.startsWith(key + PAIRS.get(key))) end += 2;
+        else if (/^[{[(]/.test(suffix) || (!typed && suffix.startsWith("\\"))) return null;
     }
     const stops = [];
     let inserted = "";
@@ -168,13 +257,19 @@ function updateStops(session, value) {
 }
 
 function pairEdit(text, start, end, key, quotes) {
+    const isQuote = key === '"' || key === "'";
+    if (start !== end) {
+        const close = isQuote || key === "`" ? key : PAIRS.get(key);
+        return close ? {start, end, text: key + text.slice(start, end) + close,
+            caret: start + 1, selectionEnd: end + 1} : null;
+    }
     if (escapedAt(text, start) || inComment(text, start)) return null;
-    const quote = quotes && (key === '"' || key === "'");
-    if (start === end && text[start] === key && (quote || "}])".includes(key))) return {caret: start + 1};
+    const quote = quotes && isQuote;
+    if (text[start] === key && (quote || "}])".includes(key))) return {caret: start + 1};
     // 单引号紧跟变量时表示导数；连续输入 f'' 也应走原生输入。
-    if (quote && key === "'" && start === end && /[\p{L}\p{N}'})\]]/u.test(text[start - 1] || "")) return null;
+    if (quote && key === "'" && /[\p{L}\p{N}'})\]]/u.test(text[start - 1] || "")) return null;
     const close = quote ? key : PAIRS.get(key);
-    return close ? {start, end, text: key + text.slice(start, end) + close,
+    return close ? {start, end, text: key + close,
         caret: start + 1, selectionEnd: end + 1} : null;
 }
 
@@ -217,6 +312,39 @@ const TEXT_METRICS = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "font
     "tabSize", "textAlign", "textIndent", "textTransform", "direction", "whiteSpace", "wordBreak", "overflowWrap",
     "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"];
 let menuSequence = 0;
+
+function caretRect(source, offset) {
+    const doc = source.ownerDocument;
+    const walker = doc.createTreeWalker(source, doc.defaultView.NodeFilter.SHOW_TEXT);
+    let node;
+    let end = 0;
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (!text.length) continue;
+        node = text;
+        end += text.length;
+        if (offset < end) break;
+    }
+    if (!node || offset > end || offset < 0) return null;
+    const range = doc.createRange();
+    range.setStart(node, offset - end + node.length);
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    return rect.height > 0 ? rect : null;
+}
+
+function menuPlacement(anchor, viewport, width, height) {
+    const margin = 4;
+    const gap = 4;
+    const below = Math.max(0, viewport.bottom - margin - anchor.bottom - gap);
+    const above = Math.max(0, anchor.top - gap - viewport.top - margin);
+    const down = below >= height || below >= above;
+    const maxHeight = Math.min(height, down ? below : above);
+    return {
+        left: Math.max(viewport.left + margin, Math.min(anchor.left, viewport.right - width - margin)),
+        top: down ? anchor.bottom + gap : anchor.top - gap - maxHeight,
+        maxHeight,
+    };
+}
 
 function attachEditor(panel, field, inline, readSettings, onDispose) {
     const doc = field.ownerDocument;
@@ -292,12 +420,25 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
         const bounds = field.closest(".protyle-util__scroll")?.getBoundingClientRect() || rect;
         const bottom = Math.min(bounds.bottom, rect.bottom);
         const top = Math.max(bounds.top, rect.top);
-        if (bottom <= top || bottom < 0 || top > view.innerHeight) return closeMenu();
-        menu.style.maxHeight = `${Math.max(36, Math.min(320, Math.max(view.innerHeight - bottom, top) - 8))}px`;
+        const visual = view.visualViewport;
+        const viewport = visual ? {left: visual.offsetLeft, top: visual.offsetTop,
+            right: visual.offsetLeft + visual.width, bottom: visual.offsetTop + visual.height} :
+            {left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight};
+        if (bottom <= top || bottom <= viewport.top || top >= viewport.bottom) return closeMenu();
+        const caret = overlay.hidden ? null : caretRect(source, field.selectionEnd);
+        const anchor = caret && caret.bottom > Math.max(top, viewport.top) && caret.top < Math.min(bottom, viewport.bottom)
+            ? {left: Math.max(rect.left, Math.min(caret.left, rect.right)), top: Math.max(top, caret.top),
+                bottom: Math.min(bottom, caret.bottom)} :
+            {left: rect.left, top: Math.max(top, viewport.top), bottom: Math.min(bottom, viewport.bottom)};
+        menu.style.maxWidth = `${Math.max(0, viewport.right - viewport.left - 8)}px`;
+        const preferredHeight = Math.min(320, menu.scrollHeight + menu.offsetHeight - menu.clientHeight);
+        const placement = menuPlacement(anchor, viewport, menu.offsetWidth, preferredHeight);
+        if (placement.maxHeight < 16) return closeMenu();
+        menu.style.maxHeight = `${placement.maxHeight}px`;
         menu.style.zIndex = String((Number(view.getComputedStyle(panel).zIndex) || 1) + 1);
-        menu.style.left = `${Math.max(4, Math.min(rect.left, view.innerWidth - menu.offsetWidth - 4))}px`;
-        menu.style.top = `${Math.max(4, view.innerHeight - bottom >= menu.offsetHeight + 4 || bottom < top + 4
-            ? bottom + 4 : top - menu.offsetHeight - 4)}px`;
+        menu.style.left = `${placement.left}px`;
+        menu.style.top = `${placement.top}px`;
+        keepSelectedVisible();
     }
 
     function schedulePaint() {
@@ -310,15 +451,20 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
         });
     }
 
-    function select(index) {
-        selected = index;
-        Array.from(menu.children).forEach((child, i) => child.setAttribute("aria-selected", String(i === index)));
-        const option = menu.children[index];
-        field.setAttribute("aria-activedescendant", option.id);
+    function keepSelectedVisible() {
+        const option = menu.children[selected];
+        if (!option) return;
         if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop;
         else if (option.offsetTop + option.offsetHeight > menu.scrollTop + menu.clientHeight) {
             menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight;
         }
+    }
+
+    function select(index) {
+        selected = index;
+        Array.from(menu.children).forEach((child, i) => child.setAttribute("aria-selected", String(i === index)));
+        field.setAttribute("aria-activedescendant", menu.children[index].id);
+        keepSelectedVisible();
     }
 
     function suggest() {
@@ -335,17 +481,13 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
             name.textContent = "\\" + command.name;
             const description = doc.createElement("span");
             description.textContent = command[language];
-            const example = doc.createElement("code");
-            example.className = "math-input-assist__example ft__on-surface";
-            example.textContent = command.example.replace(/\s+/g, " ");
-            example.title = command.example;
-            option.append(name, description, example);
+            option.append(name, description);
             return option;
         }));
         menu.hidden = false;
         menu.scrollTop = 0;
-        positionMenu();
-        if (!menu.hidden) select(0);
+        select(0);
+        schedulePaint();
     }
 
     function edit(change) {
@@ -399,7 +541,16 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
     }
 
     listen(field, "keydown", event => {
-        if (composing || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (composing || event.isComposing || event.keyCode === 229) return;
+        if (isExpandSelectionShortcut(event)) {
+            consume(event);
+            closeMenu();
+            snippet = undefined;
+            const selection = expandSelection(field.value, field.selectionStart, field.selectionEnd);
+            if (selection) field.setSelectionRange(selection.start, selection.end);
+            return;
+        }
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
         const {key} = event;
         if (completion && !event.shiftKey) {
             if (key === "ArrowDown" || key === "ArrowUp") {
@@ -452,8 +603,14 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
     listen(field, "compositionend", () => { composing = false; schedulePaint(); });
     listen(field, "blur", closeMenu);
     listen(field, "pointerdown", closeMenu);
-    listen(panel, "scroll", schedulePaint, {capture: true, passive: true});
+    listen(view, "scroll", event => {
+        if (event.target !== menu) schedulePaint();
+    }, {capture: true, passive: true});
     listen(view, "resize", schedulePaint);
+    if (view.visualViewport) {
+        listen(view.visualViewport, "resize", schedulePaint);
+        listen(view.visualViewport, "scroll", schedulePaint);
+    }
     listen(menu, "mousedown", consume);
     listen(menu, "click", event => {
         const option = event.target.closest("[data-index]");

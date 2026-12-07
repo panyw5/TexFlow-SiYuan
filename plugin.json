@@ -2,7 +2,7 @@
     "name": "TexFlow-SiYuan",
     "author": "Math Input Assist contributors",
     "url": "https://github.com/panyw5/TexFlow-SiYuan",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "minAppVersion": "3.8.12",
     "backends": [],
     "frontends": ["desktop", "desktop-window", "browser-desktop"],

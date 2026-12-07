@@ -50,15 +50,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     padding: 8px 12px;
     column-gap: 8px;
-    row-gap: 4px;
     cursor: pointer;
-}
-
-.math-input-assist__example {
-    grid-column: 1 / -1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .math-input-assist__option[aria-selected="true"] {

@@ -128,29 +128,43 @@ const SELECTION_PAIRS = new Map([...PAIRS, ...DELIMITERS.slice(2).map(([, open, 
     ["\\lbrace", "\\rbrace"]]);
 const SELECTION_CLOSERS = new Set(SELECTION_PAIRS.values());
 
-function expandSelection(text, start, end) {
+function bracketPairs(tokens) {
     const stack = [];
-    let best;
+    const pairs = [];
     let offset = 0;
-    const consider = (left, right) => {
-        if (left <= start && right >= end && (left < start || end < right) &&
-            (!best || right - left < best.end - best.start)) best = {start: left, end: right};
-    };
-    for (const [kind, token] of tokenize(text)) {
+    for (const [index, [kind, token]] of tokens.entries()) {
         if (kind === "command" || kind === "delimiter") {
             if (SELECTION_PAIRS.has(token)) {
-                stack.push({close: SELECTION_PAIRS.get(token), offset, inner: offset + token.length});
+                stack.push({close: SELECTION_PAIRS.get(token), start: offset, innerStart: offset + token.length, index});
             } else if (SELECTION_CLOSERS.has(token)) {
                 const open = stack.pop();
                 if (open?.close === token) {
-                    consider(open.inner, offset);
-                    consider(open.offset, offset + token.length);
+                    pairs.push({start: open.start, innerStart: open.innerStart, innerEnd: offset,
+                        end: offset + token.length, openIndex: open.index, closeIndex: index});
                 } else {
                     stack.length = 0;
                 }
             }
         }
         offset += token.length;
+    }
+    return pairs;
+}
+
+function activeBracketPair(pairs, start, end) {
+    // 内层括号先闭合；选区完全位于括号内才高亮该对。
+    return pairs.find(pair => pair.innerStart <= start && end <= pair.innerEnd);
+}
+
+function expandSelection(text, start, end) {
+    let best;
+    const consider = (left, right) => {
+        if (left <= start && right >= end && (left < start || end < right) &&
+            (!best || right - left < best.end - best.start)) best = {start: left, end: right};
+    };
+    for (const pair of bracketPairs(tokenize(text))) {
+        consider(pair.innerStart, pair.innerEnd);
+        consider(pair.start, pair.end);
     }
     consider(0, text.length);
     return best;
@@ -376,6 +390,8 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
     let editing = false;
     let disposed = false;
     let rendered;
+    let pairs = [];
+    let highlighted;
     let completion;
     let snippet;
     let selected = 0;
@@ -403,15 +419,29 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
         for (const property of TEXT_METRICS) source.style[property] = style[property];
         source.style.width = `${field.clientWidth}px`;
         source.style.transform = `translate(${-field.scrollLeft}px, ${-field.scrollTop}px)`;
-        if (rendered === field.value) return;
-        rendered = field.value;
-        source.replaceChildren(...tokenize(rendered).map(([kind, text]) => {
-            if (!kind) return doc.createTextNode(text);
-            const span = doc.createElement("span");
-            span.className = `math-input-assist__${kind}`;
-            span.textContent = text;
-            return span;
-        }), doc.createTextNode(rendered.endsWith("\n") ? "\u200b" : ""));
+        if (rendered !== field.value) {
+            rendered = field.value;
+            const tokens = tokenize(rendered);
+            pairs = bracketPairs(tokens);
+            highlighted = undefined;
+            source.replaceChildren(...tokens.map(([kind, text]) => {
+                if (!kind) return doc.createTextNode(text);
+                const span = doc.createElement("span");
+                span.className = `math-input-assist__${kind}`;
+                span.textContent = text;
+                return span;
+            }), doc.createTextNode(rendered.endsWith("\n") ? "\u200b" : ""));
+        }
+        const active = doc.activeElement === field ? activeBracketPair(pairs, field.selectionStart, field.selectionEnd) : undefined;
+        if (active !== highlighted) {
+            for (const [pair, enabled] of [[highlighted, false], [active, true]]) {
+                if (!pair) continue;
+                for (const index of [pair.openIndex, pair.closeIndex]) {
+                    source.childNodes[index].classList.toggle("math-input-assist__active-bracket", enabled);
+                }
+            }
+            highlighted = active;
+        }
     }
 
     function positionMenu() {
@@ -601,7 +631,11 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
     }, {capture: true});
     listen(field, "compositionstart", () => { composing = true; closeMenu(); paint(); });
     listen(field, "compositionend", () => { composing = false; schedulePaint(); });
-    listen(field, "blur", closeMenu);
+    listen(field, "focus", schedulePaint);
+    listen(field, "blur", () => { closeMenu(); schedulePaint(); });
+    listen(doc, "selectionchange", event => {
+        if (doc.activeElement === field && (event.target === doc || event.target === field)) schedulePaint();
+    });
     listen(field, "pointerdown", closeMenu);
     listen(view, "scroll", event => {
         if (event.target !== menu) schedulePaint();

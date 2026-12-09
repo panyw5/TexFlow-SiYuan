@@ -9,13 +9,29 @@ const source = fs.readFileSync(path.join(__dirname, "../index.js"), "utf8");
 class Plugin {}
 const mod = {exports: {}};
 const {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS,
-    caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut} =
+    caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut, bracketPairs, activeBracketPair} =
     runInNewContext(`(function(require, module, exports) {${source}
         return {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveFormulaField, applyEdit, updateStops, COMMANDS,
-            caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut};
+            caretRect, menuPlacement, expandSelection, isExpandSelectionShortcut, bracketPairs, activeBracketPair};
     })`)(name => { assert.equal(name, "siyuan"); return {Plugin}; }, mod, mod.exports);
 const plain = value => JSON.parse(JSON.stringify(value));
 const end = value => completionAt(value, value.length, value.length);
+
+test("括号高亮随光标切换，只标记最近的完整括号对", () => {
+    const text = String.raw`z+(\bigg[x+{y}\bigg]+\langle w\rangle)`;
+    const tokens = tokenize(text);
+    const pairs = bracketPairs(tokens);
+    for (const [letter, open, close] of [["y", "{", "}"], ["x", "[", "]"], ["w", "\\langle", "\\rangle"]]) {
+        const position = text.indexOf(letter);
+        const match = activeBracketPair(pairs, position, position);
+        assert.equal(tokens[match.openIndex][1], open);
+        assert.equal(tokens[match.closeIndex][1], close);
+    }
+    assert.equal(activeBracketPair(pairs, 0, 0), undefined);
+    assert.equal(activeBracketPair(pairs, 0, text.length), undefined);
+    assert.deepEqual(plain(bracketPairs(tokenize("(x % )"))), []);
+    assert.deepEqual(plain(bracketPairs(tokenize("([x)]"))), []);
+});
 
 test("扩展选区从最内层括号内容逐步扩展到整条公式", () => {
     const text = "z+({x+y})";

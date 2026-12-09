@@ -26,6 +26,15 @@
     color: var(--b3-card-info-color);
 }
 
+.math-input-assist__active-bracket {
+    color: var(--b3-theme-on-background);
+    background-color: color-mix(in srgb, var(--b3-card-warning-color, #b28b44) 24%, transparent);
+    border-radius: 2px;
+    -webkit-text-stroke: 0.8px currentColor;
+    text-decoration: underline 2px;
+    text-underline-offset: 2px;
+}
+
 .math-input-assist__script {
     color: var(--b3-card-warning-color);
 }

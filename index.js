@@ -109,15 +109,22 @@ function inComment(text, at) {
 }
 
 function tokenize(text) {
-    const pattern = /\\(?:[a-zA-Z]+|[^\r\n])|%[^\r\n]*|[{}()[\]]|[\^_]/g;
+    const pattern = /(\\(?:begin|end))(\s*)(\{)([a-zA-Z]+\*?)(?=\})|\\(?:[a-zA-Z]+|[^\r\n])|%[^\r\n]*|[{}()[\]]|[\^_]|[0-9]+(?:\.[0-9]+)?|\p{L}+|[+\-−=<>*,!;:&/]+/gu;
     const tokens = [];
     let end = 0;
     for (const match of text.matchAll(pattern)) {
         if (match.index > end) tokens.push(["", text.slice(end, match.index)]);
         const token = match[0];
-        const kind = token[0] === "\\" ? "command" : token[0] === "%" ? "comment" :
-            token === "_" || token === "^" ? "script" : "delimiter";
-        tokens.push([kind, token]);
+        if (match[1]) {
+            tokens.push(["environment-command", match[1]]);
+            if (match[2]) tokens.push(["", match[2]]);
+            tokens.push(["delimiter", match[3]], ["environment-name", match[4]]);
+        } else {
+            const kind = token[0] === "\\" ? "command" : token[0] === "%" ? "comment" :
+                token === "_" || token === "^" ? "script" : /^[{}()[\]]$/.test(token) ? "delimiter" :
+                    /^[0-9]/.test(token) ? "number" : /^\p{L}/u.test(token) ? "variable" : "operator";
+            tokens.push([kind, token]);
+        }
         end = match.index + token.length;
     }
     if (end < text.length) tokens.push(["", text.slice(end)]);
@@ -135,12 +142,13 @@ function bracketPairs(tokens) {
     for (const [index, [kind, token]] of tokens.entries()) {
         if (kind === "command" || kind === "delimiter") {
             if (SELECTION_PAIRS.has(token)) {
-                stack.push({close: SELECTION_PAIRS.get(token), start: offset, innerStart: offset + token.length, index});
+                stack.push({close: SELECTION_PAIRS.get(token), start: offset, innerStart: offset + token.length,
+                    index, depth: stack.length});
             } else if (SELECTION_CLOSERS.has(token)) {
                 const open = stack.pop();
                 if (open?.close === token) {
                     pairs.push({start: open.start, innerStart: open.innerStart, innerEnd: offset,
-                        end: offset + token.length, openIndex: open.index, closeIndex: index});
+                        end: offset + token.length, openIndex: open.index, closeIndex: index, depth: open.depth});
                 } else {
                     stack.length = 0;
                 }
@@ -431,6 +439,11 @@ function attachEditor(panel, field, inline, readSettings, onDispose) {
                 span.textContent = text;
                 return span;
             }), doc.createTextNode(rendered.endsWith("\n") ? "\u200b" : ""));
+            for (const {depth, openIndex, closeIndex} of pairs) {
+                const style = `math-input-assist__bracket-${depth % 2}`;
+                source.childNodes[openIndex].classList.add(style);
+                source.childNodes[closeIndex].classList.add(style);
+            }
         }
         const active = doc.activeElement === field ? activeBracketPair(pairs, field.selectionStart, field.selectionEnd) : undefined;
         if (active !== highlighted) {

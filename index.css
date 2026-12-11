@@ -19,16 +19,41 @@
 }
 
 .math-input-assist__command {
-    color: var(--b3-theme-primary);
+    color: var(--texflow-command, var(--b3-theme-primary));
 }
 
 .math-input-assist__delimiter {
-    color: var(--b3-card-info-color);
+    color: var(--texflow-delimiter, var(--b3-card-info-color));
+}
+
+.math-input-assist__bracket-0 {
+    color: var(--texflow-delimiter, var(--b3-card-info-color));
+}
+
+.math-input-assist__bracket-1 {
+    color: var(--texflow-inner-delimiter, var(--b3-card-info-color));
+}
+
+.math-input-assist__environment-command {
+    color: var(--texflow-environment-command, var(--b3-theme-primary));
+}
+
+.math-input-assist__environment-name {
+    color: var(--texflow-environment-name, var(--b3-theme-on-surface));
+}
+
+.math-input-assist__variable,
+.math-input-assist__operator {
+    color: var(--texflow-expression, inherit);
+}
+
+.math-input-assist__number {
+    color: var(--texflow-command, var(--b3-theme-primary));
 }
 
 .math-input-assist__active-bracket {
-    color: var(--b3-theme-on-background);
-    background-color: color-mix(in srgb, var(--b3-card-warning-color, #b28b44) 24%, transparent);
+    color: var(--texflow-active-bracket, var(--b3-theme-on-background));
+    background-color: var(--texflow-active-bracket-bg, transparent);
     border-radius: 2px;
     -webkit-text-stroke: 0.8px currentColor;
     text-decoration: underline 2px;
@@ -36,11 +61,37 @@
 }
 
 .math-input-assist__script {
-    color: var(--b3-card-warning-color);
+    color: var(--texflow-script, var(--b3-card-warning-color));
 }
 
 .math-input-assist__comment {
-    color: var(--b3-theme-on-surface-light);
+    color: var(--texflow-comment, var(--b3-theme-on-surface-light));
+}
+
+:root[data-theme-mode="light"] .math-input-assist__overlay {
+    --texflow-command: #963b62;
+    --texflow-delimiter: #89416c;
+    --texflow-inner-delimiter: #246975;
+    --texflow-environment-command: #a83524;
+    --texflow-environment-name: #3f695e;
+    --texflow-expression: #934800;
+    --texflow-script: #716453;
+    --texflow-comment: #486a4d;
+    --texflow-active-bracket: #71336e;
+    --texflow-active-bracket-bg: rgb(137 65 138 / 16%);
+}
+
+:root[data-theme-mode="dark"] .math-input-assist__overlay {
+    --texflow-command: #d894aa;
+    --texflow-delimiter: #c47caa;
+    --texflow-inner-delimiter: #74abb0;
+    --texflow-environment-command: #f57b63;
+    --texflow-environment-name: #9dbbb0;
+    --texflow-expression: #ff9d54;
+    --texflow-script: #b5a894;
+    --texflow-comment: #a1b48a;
+    --texflow-active-bracket: #f0b5d6;
+    --texflow-active-bracket-bg: rgb(203 107 161 / 20%);
 }
 
 .b3-menu.math-input-assist__menu {

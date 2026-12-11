@@ -17,6 +17,21 @@ const {tokenize, pairEdit, deletePair, completionAt, completionEdit, resolveForm
 const plain = value => JSON.parse(JSON.stringify(value));
 const end = value => completionAt(value, value.length, value.length);
 
+test("参考配色区分环境、变量、数字和运算符，保持源码与括号位置", () => {
+    const text = String.raw`\begin{align*}\frac{2.5}{(x_1+y)}\end{align*} % \begin{fake}`;
+    const tokens = tokenize(text);
+    assert.equal(tokens.map(([, value]) => value).join(""), text);
+    for (const [kind, value] of [["environment-command", "\\begin"], ["environment-command", "\\end"],
+        ["environment-name", "align*"], ["command", "\\frac"], ["number", "2.5"],
+        ["variable", "x"], ["operator", "+"], ["script", "_"], ["comment", "% \\begin{fake}"]]) {
+        assert.ok(tokens.some(([category, token]) => category === kind && token === value), value);
+    }
+    const position = text.indexOf("x");
+    const pair = activeBracketPair(bracketPairs(tokens), position, position);
+    assert.equal(pair.depth, 1);
+    assert.equal(text.slice(pair.start, pair.end), "(x_1+y)");
+});
+
 test("括号高亮随光标切换，只标记最近的完整括号对", () => {
     const text = String.raw`z+(\bigg[x+{y}\bigg]+\langle w\rangle)`;
     const tokens = tokenize(text);

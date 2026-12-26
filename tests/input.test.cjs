@@ -205,6 +205,28 @@ test("环境简称在行内和块级公式中补全为完整模板", () => {
     assert.ok(!inlineMatches.some(command => command.name === "begin{equation}"));
 });
 
+test("修饰命令补全留空，支持宽波浪号别名、已有参数与双参数标注", () => {
+    for (const [query, name] of [["wide", "widehat"], ["widet", "widetilde"], ["widetilte", "widetilde"],
+        ["ddot", "ddot"], ["overr", "overrightarrow"], ["underb", "underbrace"], ["xcancel", "xcancel"]]) {
+        const text = "\\" + query;
+        const next = end(text);
+        assert.equal(next.matches[0].name, name);
+        const edit = completionEdit(text, next, next.matches[0]);
+        assert.equal(edit.text, `\\${name}{}`);
+        assert.equal(edit.caret, edit.text.length - 1);
+        assert.equal(edit.stops.length, 1);
+    }
+    const next = end("\\widetilte");
+    assert.equal(completionEdit("\\widetilte{x}", next, next.matches[0]).text, "\\widetilde");
+    for (const name of ["overset", "underset", "stackrel"]) {
+        const text = "\\" + name;
+        const menu = end(text);
+        const edit = completionEdit(text, menu, menu.matches[0]);
+        assert.equal(edit.text, text + "{}{}");
+        assert.deepEqual(plain(edit.stops.map(stop => stop.start)), [text.length + 1, text.length + 3]);
+    }
+});
+
 test("间距命令补全使用标准拼写，并支持 quadd 别名", () => {
     for (const [query, expected] of [["qua", "quad"], ["quad", "quad"], ["qquad", "qquad"], ["quadd", "qquad"]]) {
         const text = "x+\\" + query;

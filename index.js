@@ -8,7 +8,7 @@ const PAIRS = new Map([["{", "}"], ["[", "]"], ["(", ")"]]);
 // «...» 标记空的参数停靠点，标记内的示例值只用于候选说明。
 const raw = String.raw;
 const twoRows = "  {«a»}\\\\\n  {«b»}";
-const COMMAND_ALIASES = new Map([["quadd", "qquad"]]);
+const COMMAND_ALIASES = new Map([["quadd", "qquad"], ["widetilte", "widetilde"]]);
 const DELIMITERS = [
     ["(", "(", ")", "圆括号", "parentheses"],
     ["[", "[", "]", "方括号", "square brackets"],
@@ -60,6 +60,26 @@ const COMMANDS = [
         ["underline", "下横线", "Underline", "x"], ["vec", "向量箭头", "Vector arrow", "v"],
         ["hat", "帽形重音", "Hat accent", "x"], ["bar", "短横线", "Bar accent", "x"], ["boxed", "方框", "Box", "x"]]
         .map(([name, zh, en, arg]) => [name, zh, en, `${name}{«${arg}»}`]),
+    ...[["widehat", "宽帽号", "Wide hat"], ["widetilde", "宽波浪号", "Wide tilde"],
+        ["widecheck", "宽倒帽号", "Wide check"], ["tilde", "波浪号", "Tilde"],
+        ["check", "倒帽号", "Check accent"], ["breve", "短音符", "Breve"],
+        ["acute", "锐音符", "Acute accent"], ["grave", "重音符", "Grave accent"],
+        ["dot", "上单点", "Dot above"], ["ddot", "上双点", "Two dots above"],
+        ["dddot", "上三点", "Three dots above"], ["ddddot", "上四点", "Four dots above"],
+        ["mathring", "上圆圈", "Ring above"], ["overbrace", "上花括号", "Overbrace"],
+        ["underbrace", "下花括号", "Underbrace"], ["overgroup", "上弧线", "Overgroup"],
+        ["undergroup", "下弧线", "Undergroup"], ["overrightarrow", "上方右箭头", "Right arrow above"],
+        ["overleftarrow", "上方左箭头", "Left arrow above"], ["overleftrightarrow", "上方双向箭头", "Double-ended arrow above"],
+        ["underrightarrow", "下方右箭头", "Right arrow below"], ["underleftarrow", "下方左箭头", "Left arrow below"],
+        ["underleftrightarrow", "下方双向箭头", "Double-ended arrow below"],
+        ["overleftharpoon", "上方左半箭头", "Left harpoon above"], ["overrightharpoon", "上方右半箭头", "Right harpoon above"],
+        ["overlinesegment", "上方线段", "Line segment above"], ["underlinesegment", "下方线段", "Line segment below"],
+        ["cancel", "斜线消去", "Cancel"], ["bcancel", "反斜线消去", "Backslash cancellation"],
+        ["xcancel", "交叉线消去", "Cross out"]]
+        .map(([name, zh, en]) => [name, zh, en, `${name}{«»}`]),
+    ["overset", "上方标注", "Annotation above", "overset{«»}{«»}"],
+    ["underset", "下方标注", "Annotation below", "underset{«»}{«»}"],
+    ["stackrel", "关系符上方标注", "Annotation above relation", "stackrel{«»}{«»}"],
     ...["left", "big", "Big", "bigg", "Bigg"].flatMap(size => DELIMITERS.map(([key, open, close, zh, en]) =>
         [size + key, size === "left" ? `自动伸缩${zh}` : `成对${zh}`, `${size === "left" ? "Scalable" : "Sized"} ${en}`,
             `${size}${open}${WORD.test(open.at(-1)) ? " " : ""}«»\\${size === "left" ? "right" : size}${close}`])),
